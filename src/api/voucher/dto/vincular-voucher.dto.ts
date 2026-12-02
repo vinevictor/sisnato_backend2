@@ -7,11 +7,14 @@ export class VincularVoucherDto {
   solicitacaoId: number;
 
   @ApiProperty({
-    description: 'ID do Usuário que está fazendo a ação',
+    description:
+      'Ignorado: o autor do vínculo é o usuário logado (mantido por compatibilidade)',
     example: 1,
+    required: false,
   })
+  @IsOptional()
   @IsNumber()
-  usuarioId: number;
+  usuarioId?: number;
 
   @ApiProperty({
     description: 'ID do FCW2 (Opcional)',
