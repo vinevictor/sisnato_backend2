@@ -8,6 +8,8 @@ import {
   UseGuards,
   ParseIntPipe,
   Query,
+  Req,
+  ForbiddenException,
 } from '@nestjs/common';
 import { VoucherService } from './voucher.service';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -32,6 +34,15 @@ import { QueryVoucherDto } from './dto/query-voucher.dto';
 export class VoucherController {
   constructor(private readonly voucherService: VoucherService) {}
 
+  /** Gestão de vouchers é do Nato Hub: só ADM. */
+  private exigirAdm(req: any) {
+    if (req.user?.hierarquia !== 'ADM') {
+      throw new ForbiddenException(
+        'Somente administradores podem gerenciar vouchers',
+      );
+    }
+  }
+
   @Get()
   @ApiOperation({
     summary: 'Listar Vouchers com Filtro',
@@ -39,7 +50,8 @@ export class VoucherController {
   })
   @ApiResponse({ status: 200, type: [VoucherEntity] })
   // A MÁGICA ACONTECE AQUI:
-  async listar(@Query() query: QueryVoucherDto) {
+  async listar(@Query() query: QueryVoucherDto, @Req() req: any) {
+    this.exigirAdm(req);
     return this.voucherService.findAll(query);
   }
 
@@ -51,8 +63,10 @@ export class VoucherController {
   })
   @ApiBody({ type: VincularVoucherDto })
   @ApiResponse({ status: 201, description: 'Vínculo realizado com sucesso.' })
-  async vincular(@Body() body: VincularVoucherDto) {
-    return this.voucherService.vincularVoucher(body);
+  async vincular(@Body() body: VincularVoucherDto, @Req() req: any) {
+    this.exigirAdm(req);
+    // O autor do vínculo é o usuário logado (o front mandava um id fixo)
+    return this.voucherService.vincularVoucher(body, req.user.id);
   }
 
   @Patch('verificar/:id')
@@ -62,8 +76,9 @@ export class VoucherController {
       'Consulta a API da Soluti para ver se o voucher já virou certificado. Se o CPF de quem usou for diferente do vinculado, atualiza o dono.',
   })
   @ApiParam({ name: 'id', type: Number })
-  async verificar(@Param('id', ParseIntPipe) id: number) {
-    return this.voucherService.sincronizarStatus(id);
+  async verificar(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    this.exigirAdm(req);
+    return this.voucherService.sincronizarStatus(id, 'MANUAL', req.user.id);
   }
 
   @Post('importar-json')
@@ -79,7 +94,8 @@ export class VoucherController {
       example: { status: 'success', novos_inseridos: 10, mensagem: '...' },
     },
   })
-  async importarJson(@Body() body: any) {
+  async importarJson(@Body() body: any, @Req() req: any) {
+    this.exigirAdm(req);
     return this.voucherService.importarJson(body);
   }
 
@@ -88,12 +104,14 @@ export class VoucherController {
     summary: 'Estatísticas de Vouchers',
     description: 'Retorna a contagem de vouchers por status.',
   })
-  async stats() {
+  async stats(@Req() req: any) {
+    this.exigirAdm(req);
     return this.voucherService.getStats();
   }
 
   @Get('testar-cron')
-  async testarCron() {
+  async testarCron(@Req() req: any) {
+    this.exigirAdm(req);
     await this.voucherService.handleCronVouchers();
     return 'Cron executado manual';
   }

@@ -12,6 +12,14 @@ import { VincularVoucherDto } from './dto/vincular-voucher.dto';
 import { QueryVoucherDto } from './dto/query-voucher.dto';
 import { Cron, CronExpression } from '@nestjs/schedule';
 
+// Dias completos (24h cada) sem uso até o voucher voltar ao estoque
+const DIAS_RECICLAGEM = 3;
+const DIA_MS = 24 * 60 * 60 * 1000;
+// Quantos vouchers do estoque conferir na Soluti num vínculo manual
+const MAX_TENTATIVAS_VINCULO = 10;
+
+type OrigemSync = 'MANUAL' | 'CRON' | 'VINCULO';
+
 @Injectable()
 export class VoucherService {
   private readonly logger = new Logger(VoucherService.name);
@@ -135,7 +143,12 @@ export class VoucherService {
   }
 
   // --- VINCULAR VOUCHER ---
-  async vincularVoucher(dados: VincularVoucherDto) {
+  /**
+   * Entrega um voucher do estoque (reciclável primeiro, depois disponível).
+   * Antes de entregar, confere na Soluti: código usado ou inexistente é
+   * resolvido (baixa/cancelamento) e o próximo é tentado.
+   */
+  async vincularVoucher(dados: VincularVoucherDto, usuarioId?: number) {
     const solicitacao = await this.prisma.solicitacao.findUnique({
       where: { id: dados.solicitacaoId },
     });
@@ -152,6 +165,20 @@ export class VoucherService {
       );
     }
 
+    // Uma venda só pode ter um voucher ativo ou usado
+    const existente = await this.prisma.voucher.findFirst({
+      where: {
+        solicitacaoId: dados.solicitacaoId,
+        status: { in: [VoucherStatus.VINCULADO, VoucherStatus.UTILIZADO] },
+      },
+      select: { codigo: true, status: true },
+    });
+    if (existente) {
+      throw new BadRequestException(
+        `A solicitação #${dados.solicitacaoId} já tem o voucher ${existente.codigo} (${existente.status}).`,
+      );
+    }
+
     const clienteNome = solicitacao.nome || dados.nome;
     const clienteCpf = solicitacao.cpf || dados.cpf;
 
@@ -161,61 +188,117 @@ export class VoucherService {
       );
     }
 
-    const voucher = await this.prisma.voucher.findFirst({
+    // RECICLAVEL vem depois de DISPONIVEL no enum: desc = reciclável primeiro
+    const candidatos = await this.prisma.voucher.findMany({
       where: {
         status: { in: [VoucherStatus.RECICLAVEL, VoucherStatus.DISPONIVEL] },
       },
-      orderBy: { status: 'desc' },
+      orderBy: [{ status: 'desc' }, { id: 'asc' }],
+      take: MAX_TENTATIVAS_VINCULO,
     });
 
-    if (!voucher) {
-      this.logger.warn(
-        `Tentativa de vínculo sem estoque para solicitação: ${dados.solicitacaoId}`,
-      );
-      throw new BadRequestException(
-        'Sem estoque de vouchers. Realize a importação.',
-      );
+    const descartados: string[] = [];
+    for (const candidato of candidatos) {
+      const consulta = await this.consultarSoluti(candidato.codigo);
+
+      if (consulta.tipo === 'ERRO') {
+        throw new BadRequestException(
+          'Não foi possível confirmar o voucher na Soluti agora. Tente novamente em instantes.',
+        );
+      }
+
+      if (consulta.tipo !== 'LIVRE') {
+        // Usado ou inexistente: resolve (auto-vínculo/conflito/cancelamento)
+        // e tenta o próximo
+        await this.sincronizarStatus(candidato.id, 'VINCULO', usuarioId);
+        descartados.push(
+          `${candidato.codigo} (${consulta.tipo === 'USADO' ? 'já utilizado' : 'não existe na Soluti'})`,
+        );
+        continue;
+      }
+
+      // Só pega se ninguém tiver pego ao mesmo tempo
+      const { count } = await this.prisma.voucher.updateMany({
+        where: { id: candidato.id, status: candidato.status },
+        data: {
+          status: VoucherStatus.VINCULADO,
+          solicitacaoId: dados.solicitacaoId,
+          fcw2Id: solicitacao.id_fcw,
+          clienteNome: clienteNome.toUpperCase(),
+          clienteCpf: clienteCpf.replace(/\D/g, ''),
+          dataVinculo: new Date(),
+          codVenda: dados.solicitacaoId.toString(),
+        },
+      });
+      if (!count) continue;
+
+      const acaoLog =
+        candidato.status === VoucherStatus.RECICLAVEL
+          ? 'REPASSE_LOCAL'
+          : 'VINCULO_LOCAL';
+
+      await this.prisma.voucherLog.create({
+        data: {
+          voucherId: candidato.id,
+          acao: acaoLog,
+          descricao: `Vinculado via ID #${dados.solicitacaoId} a ${clienteNome}`,
+          usuarioId: usuarioId ?? null,
+        },
+      });
+
+      return {
+        success: true,
+        voucher: candidato.codigo,
+        origem:
+          acaoLog === 'REPASSE_LOCAL' ? 'ESTOQUE_RECICLADO' : 'ESTOQUE_NOVO',
+        cliente: clienteNome,
+        descartados,
+      };
     }
 
-    const acaoLog =
-      voucher.status === VoucherStatus.RECICLAVEL
-        ? 'REPASSE_LOCAL'
-        : 'VINCULO_LOCAL';
-
-    await this.prisma.voucher.update({
-      where: { id: voucher.id },
-      data: {
-        status: VoucherStatus.VINCULADO,
-        solicitacao: { connect: { id: dados.solicitacaoId } },
-        fcw2Id: solicitacao.id_fcw,
-        clienteNome: clienteNome.toUpperCase(),
-        clienteCpf: clienteCpf.replace(/\D/g, ''),
-        dataVinculo: new Date(),
-        codVenda: dados.solicitacaoId.toString(),
-      },
-    });
-
-    await this.prisma.voucherLog.create({
-      data: {
-        voucherId: voucher.id,
-        acao: acaoLog,
-        descricao: `Vinculado via ID #${dados.solicitacaoId} a ${clienteNome}`,
-        usuarioId: dados.usuarioId,
-      },
-    });
-
-    return {
-      success: true,
-      voucher: voucher.codigo,
-      origem:
-        acaoLog === 'REPASSE_LOCAL' ? 'ESTOQUE_RECICLADO' : 'ESTOQUE_NOVO',
-      cliente: clienteNome,
-    };
+    this.logger.warn(
+      `Tentativa de vínculo sem estoque válido para solicitação: ${dados.solicitacaoId}`,
+    );
+    throw new BadRequestException(
+      descartados.length
+        ? `Sem estoque de vouchers válidos. Descartados ao conferir na Soluti: ${descartados.join(', ')}. Realize a importação.`
+        : 'Sem estoque de vouchers. Realize a importação.',
+    );
   }
 
-  // --- SINCRONIZAR STATUS (Manual) ---
-  async sincronizarStatus(voucherId: number) {
-    this.logger.log(`🔄 Iniciando sincronização manual ID: ${voucherId}`);
+  /** Consulta a Soluti e classifica a situação do código. */
+  private async consultarSoluti(codigo: string): Promise<{
+    tipo: 'LIVRE' | 'USADO' | 'NAO_ENCONTRADO' | 'ERRO';
+    api: any;
+  }> {
+    const api = this.parseSolutiResponse(
+      await this.solutiService.consultarSituacao(codigo),
+    );
+    if (api?.status === '1' && /n[aã]o encontrad/i.test(api?.mensagem ?? '')) {
+      return { tipo: 'NAO_ENCONTRADO', api };
+    }
+    const valido =
+      api &&
+      (api.status === '2' ||
+        api.status === '3' ||
+        api.situacao === '2' ||
+        api.status === '0');
+    if (!valido) return { tipo: 'ERRO', api };
+    if (!api.dataEmissao && !api.nomeCert) return { tipo: 'LIVRE', api };
+    return { tipo: 'USADO', api };
+  }
+
+  // --- SINCRONIZAR STATUS ---
+  /**
+   * @param origem MANUAL (botão), CRON (rotina diária) ou VINCULO (conferência
+   * feita durante o vínculo manual). Vai no nome da ação do log.
+   */
+  async sincronizarStatus(
+    voucherId: number,
+    origem: OrigemSync = 'MANUAL',
+    usuarioId?: number,
+  ) {
+    this.logger.log(`🔄 Sincronização (${origem}) ID: ${voucherId}`);
 
     let voucher = await this.prisma.voucher.findUnique({
       where: { id: voucherId },
@@ -224,33 +307,83 @@ export class VoucherService {
     if (!voucher) throw new NotFoundException('Voucher não encontrado');
 
     this.logger.log(`📡 Consultando API Soluti: ${voucher.codigo}`);
-    const rawApiData = await this.solutiService.consultarSituacao(
-      voucher.codigo,
-    );
-    const apiData = this.parseSolutiResponse(rawApiData);
+    const { tipo, api: apiData } = await this.consultarSoluti(voucher.codigo);
+    this.logger.log(`📦 Retorno API (${tipo}): ${JSON.stringify(apiData)}`);
 
-    this.logger.log(`📦 Retorno API: ${JSON.stringify(apiData)}`);
-
-    if (
-      !apiData ||
-      (apiData.status !== '2' &&
-        apiData.status !== '3' &&
-        apiData.situacao !== '2' &&
-        apiData.status !== '0')
-    ) {
+    if (tipo === 'ERRO') {
+      // Antes saía calado; agora fica registrado quando importa (vinculado)
+      if (origem === 'CRON' && voucher.status === VoucherStatus.VINCULADO) {
+        await this.prisma.voucherLog.create({
+          data: {
+            voucherId: voucher.id,
+            acao: `${origem}_ERRO_CONSULTA`,
+            descricao: `Soluti não respondeu corretamente: ${JSON.stringify(apiData)}`,
+          },
+        });
+      }
       return {
         status: 'error',
         msg: `Retorno API inválido ou erro: ${JSON.stringify(apiData)}`,
       };
     }
 
+    // Código não existe na Soluti: sai do estoque
+    if (tipo === 'NAO_ENCONTRADO') {
+      if (voucher.status === VoucherStatus.CANCELADO) {
+        return {
+          status: 'warning',
+          msg: 'Voucher já cancelado (não existe na Soluti).',
+        };
+      }
+      await this.prisma.voucher.update({
+        where: { id: voucher.id },
+        data: {
+          status: VoucherStatus.CANCELADO,
+          solicitacaoId: null,
+          fcw2Id: null,
+          clienteNome: null,
+          clienteCpf: null,
+          codVenda: null,
+          dataVinculo: null,
+        },
+      });
+      const vinculo = voucher.solicitacaoId
+        ? ` Estava vinculado à solicitação #${voucher.solicitacaoId} (${voucher.clienteNome}), que precisa de outro voucher.`
+        : '';
+      await this.prisma.voucherLog.create({
+        data: {
+          voucherId: voucher.id,
+          acao: 'NAO_ENCONTRADO',
+          descricao: `Código não existe na Soluti. Voucher cancelado e retirado do estoque.${vinculo}`,
+          usuarioId: usuarioId ?? null,
+        },
+      });
+      this.logger.warn(
+        `🚫 Voucher ${voucher.codigo} não existe na Soluti: cancelado.`,
+      );
+      return {
+        status: 'warning',
+        msg: `Este código não existe na Soluti. Voucher cancelado e retirado do estoque.${vinculo}`,
+      };
+    }
+
     // 1. Voucher Aberto (Não utilizado)
-    if (!apiData.dataEmissao && !apiData.nomeCert) {
-      const reciclado = await this.verificarReciclagem(voucher, 'MANUAL');
+    if (tipo === 'LIVRE') {
+      if (voucher.status !== VoucherStatus.VINCULADO) {
+        return {
+          status: 'ok',
+          msg: 'Voucher em estoque, ainda não utilizado.',
+        };
+      }
+      const reciclado = await this.verificarReciclagem(
+        voucher,
+        origem,
+        usuarioId,
+      );
       if (reciclado) {
         return {
           status: 'warning',
-          msg: 'Voucher não utilizado há mais de 3 dias. Reciclado para o estoque.',
+          msg: `Voucher não utilizado em ${DIAS_RECICLAGEM} dias completos. Reciclado para o estoque.`,
         };
       }
       return { status: 'ok', msg: 'Voucher aguardando utilização.' };
@@ -410,23 +543,42 @@ export class VoucherService {
   }
 
   // --- CRON JOB ---
+  /**
+   * Confere na Soluti todos os vouchers que não estão finalizados: os
+   * vinculados (baixa ou reciclagem) e também os do estoque (reciclável e
+   * disponível), porque o cliente pode usar o código depois da reciclagem.
+   */
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async handleCronVouchers() {
     this.logger.log('🔄 Iniciando CRON...');
-    const vouchersVinculados = await this.prisma.voucher.findMany({
-      where: { status: VoucherStatus.VINCULADO },
+    const vouchers = await this.prisma.voucher.findMany({
+      where: {
+        status: {
+          in: [
+            VoucherStatus.VINCULADO,
+            VoucherStatus.RECICLAVEL,
+            VoucherStatus.DISPONIVEL,
+          ],
+        },
+      },
       select: { id: true, codigo: true },
+      orderBy: { id: 'asc' },
     });
 
-    for (const voucher of vouchersVinculados) {
+    const resumo: Record<string, number> = {};
+    for (const voucher of vouchers) {
       try {
         await new Promise((r) => setTimeout(r, 500));
-        await this.sincronizarStatus(voucher.id);
+        const r = await this.sincronizarStatus(voucher.id, 'CRON');
+        resumo[r.status] = (resumo[r.status] || 0) + 1;
       } catch (error) {
+        resumo.exception = (resumo.exception || 0) + 1;
         this.logger.error(`Erro CRON voucher ${voucher.codigo}`, error);
       }
     }
-    this.logger.log('🏁 CRON finalizado.');
+    this.logger.log(
+      `🏁 CRON finalizado: ${vouchers.length} vouchers ${JSON.stringify(resumo)}`,
+    );
   }
 
   // --- HELPER: CONFIRMAR EMISSÃO ---
@@ -492,6 +644,39 @@ export class VoucherService {
       }
     }
 
+    // Outro voucher ainda vinculado à mesma venda não será usado: volta ao estoque
+    if (voucher.solicitacaoId) {
+      const sobras = await this.prisma.voucher.findMany({
+        where: {
+          solicitacaoId: voucher.solicitacaoId,
+          status: VoucherStatus.VINCULADO,
+          id: { not: voucher.id },
+        },
+        select: { id: true, codigo: true },
+      });
+      for (const sobra of sobras) {
+        await this.prisma.voucher.update({
+          where: { id: sobra.id },
+          data: {
+            status: VoucherStatus.RECICLAVEL,
+            clienteNome: null,
+            clienteCpf: null,
+            solicitacaoId: null,
+            fcw2Id: null,
+            codVenda: null,
+            dataVinculo: null,
+          },
+        });
+        await this.prisma.voucherLog.create({
+          data: {
+            voucherId: sobra.id,
+            acao: 'LIBERADO_DUPLICADO',
+            descricao: `A solicitação #${voucher.solicitacaoId} emitiu com o voucher ${voucher.codigo}. Este voltou ao estoque.`,
+          },
+        });
+      }
+    }
+
     await this.prisma.voucherLog.create({
       data: {
         voucherId: voucher.id,
@@ -501,43 +686,49 @@ export class VoucherService {
     });
   }
 
+  /** Recicla o voucher VINCULADO há DIAS_RECICLAGEM dias completos sem uso. */
   private async verificarReciclagem(
     voucher: any,
-    origem: string,
+    origem: OrigemSync,
+    usuarioId?: number,
   ): Promise<boolean> {
+    if (voucher.status !== VoucherStatus.VINCULADO) return false;
+
     const dataVinculo = new Date(voucher.dataVinculo || voucher.updatedAt);
-    const hoje = new Date();
-    const diffTempo = Math.abs(hoje.getTime() - dataVinculo.getTime());
-    const diffDias = Math.ceil(diffTempo / (1000 * 60 * 60 * 24));
+    const decorrido = Date.now() - dataVinculo.getTime();
+    if (decorrido < DIAS_RECICLAGEM * DIA_MS) return false;
 
-    if (diffDias >= 3) {
-      await this.prisma.voucher.update({
-        where: { id: voucher.id },
-        data: {
-          status: VoucherStatus.RECICLAVEL,
-          clienteNome: null,
-          clienteCpf: null,
-          solicitacaoId: null,
-          fcw2Id: null,
-          codVenda: null,
-          dataVinculo: null,
-        },
-      });
+    const dias = Math.floor(decorrido / DIA_MS);
+    const vinculadoEm = dataVinculo.toLocaleString('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+    });
 
-      await this.prisma.voucherLog.create({
-        data: {
-          voucherId: voucher.id,
-          acao: `${origem}_RECICLAGEM`,
-          descricao: `Cliente ${voucher.clienteNome} não utilizou em ${diffDias} dias. Voucher reciclado.`,
-        },
-      });
+    await this.prisma.voucher.update({
+      where: { id: voucher.id },
+      data: {
+        status: VoucherStatus.RECICLAVEL,
+        clienteNome: null,
+        clienteCpf: null,
+        solicitacaoId: null,
+        fcw2Id: null,
+        codVenda: null,
+        dataVinculo: null,
+      },
+    });
 
-      this.logger.log(
-        `♻️ Voucher ${voucher.codigo} reciclado por inatividade de ${diffDias} dias (${origem}).`,
-      );
-      return true;
-    }
-    return false;
+    await this.prisma.voucherLog.create({
+      data: {
+        voucherId: voucher.id,
+        acao: `${origem}_RECICLAGEM`,
+        descricao: `Cliente ${voucher.clienteNome} (solicitação #${voucher.solicitacaoId}) não utilizou em ${dias} dias completos (vinculado em ${vinculadoEm}). Voucher reciclado.`,
+        usuarioId: usuarioId ?? null,
+      },
+    });
+
+    this.logger.log(
+      `♻️ Voucher ${voucher.codigo} reciclado após ${dias} dias completos (${origem}).`,
+    );
+    return true;
   }
 
   private parseDataSoluti(dataStr: string) {
