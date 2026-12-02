@@ -39,6 +39,7 @@ type ProcessarCnabParams =
   | { operation: 'generate'; payload: GenerateCnabDto }
   | { operation: 'parse'; payload: { hash: string } };
 
+import { cpfValido, MSG_CPF_INVALIDO } from '../pix/cpf.util';
 @Injectable()
 export class DiretoService {
   constructor(
@@ -848,6 +849,9 @@ export class DiretoService {
     try {
       const { baseUrl, financeiroId, empreendimentoId, ...cliente } = data;
       const cpf = cliente.cpf.replace(/\D/g, '');
+      if (!cpfValido(cpf)) {
+        throw new HttpException({ message: MSG_CPF_INVALIDO }, 400);
+      }
 
       const financeira = await this.checkFinanceira(financeiroId);
       if (!financeira.direto) {
