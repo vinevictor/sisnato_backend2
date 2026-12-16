@@ -832,6 +832,9 @@ model Comunicado {
   mime        String?   @db.VarChar(100)
   tamanho     Int? // bytes
   ativo       Boolean   @default(true)
+  inicioEm    DateTime? @db.Date // aparece a partir deste dia (vazio = já)
+  fimEm       DateTime? @db.Date // até este dia, inclusive (vazio = sem fim)
+  perfis      String[]  @default([]) // hierarquias que veem (vazio = todos)
   criadoPorId Int?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime? @updatedAt

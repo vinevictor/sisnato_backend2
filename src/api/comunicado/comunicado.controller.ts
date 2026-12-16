@@ -45,7 +45,10 @@ export class ComunicadoController {
   @Get('pendentes')
   @ApiOperation({ summary: 'Comunicados ainda não lidos pelo usuário logado' })
   pendentes(@Req() req: any) {
-    return this.service.pendentes(Number(req.user.id));
+    return this.service.pendentes(
+      Number(req.user.id),
+      String(req.user.hierarquia ?? ''),
+    );
   }
 
   @Post(':id/lido')
