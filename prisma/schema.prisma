@@ -8,65 +8,65 @@ datasource db {
 }
 
 model Solicitacao {
-  id                Int             @id @unique @default(autoincrement())
-  nome              String          @db.VarChar(255)
-  email             String          @db.VarChar(100)
-  cpf               String          @db.VarChar(14)
-  telefone          String?         @db.VarChar(15)
-  telefone2         String?         @db.VarChar(15)
+  id                Int                      @id @unique @default(autoincrement())
+  nome              String                   @db.VarChar(255)
+  email             String                   @db.VarChar(100)
+  cpf               String                   @db.VarChar(14)
+  telefone          String?                  @db.VarChar(15)
+  telefone2         String?                  @db.VarChar(15)
   dt_nascimento     DateTime?
   id_fcw            Int?
-  cnh               String?         @db.VarChar(20)
-  ativo             Boolean         @default(true)
-  rela_quest        Boolean         @default(false)
-  distrato          Boolean         @default(false)
+  cnh               String?                  @db.VarChar(20)
+  ativo             Boolean                  @default(true)
+  rela_quest        Boolean                  @default(false)
+  distrato          Boolean                  @default(false)
   dt_distrato       DateTime?
-  status_aprovacao  Boolean?        @default(false)
+  status_aprovacao  Boolean?                 @default(false)
   distrato_id       Int?
-  andamento         String?         @db.VarChar(100)
-  type_validacao    String?         @db.VarChar(50)
-  dt_aprovacao      DateTime?       @db.Date
-  hr_aprovacao      DateTime?       @db.Time(6)
-  dt_agendamento    DateTime?       @db.Date
-  hr_agendamento    DateTime?       @db.Time(6)
-  estatos_pgto      String?         @db.VarChar(50)
+  andamento         String?                  @db.VarChar(100)
+  type_validacao    String?                  @db.VarChar(50)
+  dt_aprovacao      DateTime?                @db.Date
+  hr_aprovacao      DateTime?                @db.Time(6)
+  dt_agendamento    DateTime?                @db.Date
+  hr_agendamento    DateTime?                @db.Time(6)
+  estatos_pgto      String?                  @db.VarChar(50)
   valorcd           Float?
-  situacao_pg       Int?            @default(0)
-  freqSms           Int?            @default(0)
-  alertanow         Boolean?        @default(false)
+  situacao_pg       Int?                     @default(0)
+  freqSms           Int?                     @default(0)
+  alertanow         Boolean?                 @default(false)
   dt_criacao_now    DateTime?
-  statusAtendimento Boolean         @default(false)
-  pause             Boolean?        @default(false)
+  statusAtendimento Boolean                  @default(false)
+  pause             Boolean?                 @default(false)
   corretorId        Int?
   construtoraId     Int?
   financeiroId      Int?
   empreendimentoId  Int?
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime?       @updatedAt
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime?                @updatedAt
   relacionamentos   Json[]
   dt_revogacao      DateTime?
-  direto            Boolean         @default(false)
-  txid              String?         @db.VarChar(300)
+  direto            Boolean                  @default(false)
+  txid              String?                  @db.VarChar(300)
   pixCopiaECola     String?
   imagemQrcode      String?
   uploadCnh         Json?
   uploadRg          Json?
   obs               Json[]
-  pg_andamento      String?         @default("pendente") @db.VarChar(50)
+  pg_andamento      String?                  @default("pendente") @db.VarChar(50)
   pg_date           DateTime?
-  pg_status         Boolean?        @default(false)
-  sisapp            Boolean         @default(false)
-  gov               Boolean         @default(false)
-  conf_devolucao    Boolean         @default(false)
+  pg_status         Boolean?                 @default(false)
+  sisapp            Boolean                  @default(false)
+  gov               Boolean                  @default(false)
+  conf_devolucao    Boolean                  @default(false)
   dt_conf_devolucao DateTime?
   fcweb_unico       String?
-  inovstarContactId String?         @db.VarChar(100)
+  inovstarContactId String?                  @db.VarChar(100)
   alerts            Alert[]
   Direto            Direto[]
-  construtora       Construtora?    @relation("ConstrutoraSolicitacoes", fields: [construtoraId], references: [id])
-  corretor          User?           @relation("CorretorSolicitacoes", fields: [corretorId], references: [id])
-  empreendimento    Empreendimento? @relation("EmpreendimentoSolicitacoes", fields: [empreendimentoId], references: [id])
-  financeiro        Financeiro?     @relation("FinanceiraSolicitacoes", fields: [financeiroId], references: [id])
+  construtora       Construtora?             @relation("ConstrutoraSolicitacoes", fields: [construtoraId], references: [id])
+  corretor          User?                    @relation("CorretorSolicitacoes", fields: [corretorId], references: [id])
+  empreendimento    Empreendimento?          @relation("EmpreendimentoSolicitacoes", fields: [empreendimentoId], references: [id])
+  financeiro        Financeiro?              @relation("FinanceiraSolicitacoes", fields: [financeiroId], references: [id])
   tags              Tag[]
   vouchers          Voucher[]
   chatClientes      ChatClienteSolicitacao[]
@@ -465,70 +465,70 @@ model DiretoTag {
 }
 
 model Intelesign {
-  id                  Int                    @id @unique @default(autoincrement())
-  UUID                String?
-  status              String?                @default("new")
-  doc_original_viw    String?
-  doc_original_down   String?
-  doc_modificado_viw  String?
-  doc_modificado_down String?
-  original_name       String?
-  hash                String?
-  valor               Float?                 @default(5)
-  cca_id              Int?
-  status_pg           String                 @default("pending")
-  createdAt           DateTime               @default(now())
-  status_view         String                 @default("Novo")
-  updatedAt           DateTime?              @updatedAt
-  ativo               Boolean                @default(true)
-  construtora_id      Int?
-  empreendimento_id   Int?
-  imobiliaria_id      Int?
-  user_id             Int?
-  description         String
-  message             String
-  title               String
-  type                String
-  background_sheet    String?
-  public_link         String?
+  id                             Int                    @id @unique @default(autoincrement())
+  UUID                           String?
+  status                         String?                @default("new")
+  doc_original_viw               String?
+  doc_original_down              String?
+  doc_modificado_viw             String?
+  doc_modificado_down            String?
+  original_name                  String?
+  hash                           String?
+  valor                          Float?                 @default(5)
+  cca_id                         Int?
+  status_pg                      String                 @default("pending")
+  createdAt                      DateTime               @default(now())
+  status_view                    String                 @default("Novo")
+  updatedAt                      DateTime?              @updatedAt
+  ativo                          Boolean                @default(true)
+  construtora_id                 Int?
+  empreendimento_id              Int?
+  imobiliaria_id                 Int?
+  user_id                        Int?
+  description                    String
+  message                        String
+  title                          String
+  type                           String
+  background_sheet               String?
+  public_link                    String?
   // Cancelamento só no SisNato (a Intellisign não é avisada)
-  cancelado_em        DateTime?
-  cancelado_por       String?
-  motivo_cancelamento String?
+  cancelado_em                   DateTime?
+  cancelado_por                  String?
+  motivo_cancelamento            String?
   // Pedido de cancelamento, confirmado depois pelo ADM responsável
   // (role.natosign_confirmar_cancelamento) após cancelar na Intellisign
   cancelamento_solicitado_em     DateTime?
   cancelamento_solicitado_por    String?
   cancelamento_solicitado_por_id Int?
   // Cobrança: status_pg vai de pending -> billed (entrou num relatório) -> paid
-  relatorio_natosign_id Int?
-  cca                 Financeiro?            @relation(fields: [cca_id], references: [id], onDelete: Cascade)
-  contrutora          Construtora?           @relation(fields: [construtora_id], references: [id], onDelete: Cascade)
-  empreendimento      Empreendimento?        @relation(fields: [empreendimento_id], references: [id], onDelete: Cascade) // <--- RELAÇÃO ADICIONADA
-  imobiliaria         Imobiliaria?           @relation(fields: [imobiliaria_id], references: [id], onDelete: SetNull)
-  user                User?                  @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  signatarios         IntelesignSignatario[]
-  relatorio_natosign  relatorio_natosign?    @relation(fields: [relatorio_natosign_id], references: [id], onDelete: SetNull)
+  relatorio_natosign_id          Int?
+  cca                            Financeiro?            @relation(fields: [cca_id], references: [id], onDelete: Cascade)
+  contrutora                     Construtora?           @relation(fields: [construtora_id], references: [id], onDelete: Cascade)
+  empreendimento                 Empreendimento?        @relation(fields: [empreendimento_id], references: [id], onDelete: Cascade) // <--- RELAÇÃO ADICIONADA
+  imobiliaria                    Imobiliaria?           @relation(fields: [imobiliaria_id], references: [id], onDelete: SetNull)
+  user                           User?                  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  signatarios                    IntelesignSignatario[]
+  relatorio_natosign             relatorio_natosign?    @relation(fields: [relatorio_natosign_id], references: [id], onDelete: SetNull)
 
   @@index([imobiliaria_id])
   @@index([relatorio_natosign_id])
 }
 
 model IntelesignSignatario {
-  id          Int         @id @unique @default(autoincrement())
-  UUID        String?
-  nome        String
-  email       String
-  state       String?     @default("in-transit")
-  filled_at   DateTime?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime?   @updatedAt
-  cpf         String
-  telefone    String?     @db.VarChar(13) // só dígitos, com 55; usado para notificar por WhatsApp
-  qualificacao String?    @db.VarChar(120) // papel no contrato (ex.: Testemunha); sai no manifesto
-  ordem       Int?        // routing_order na Intellisign (1 = primeiro a assinar)
-  envelope_id Int?
-  Intelesign  Intelesign? @relation(fields: [envelope_id], references: [id], onDelete: Cascade)
+  id           Int         @id @unique @default(autoincrement())
+  UUID         String?
+  nome         String
+  email        String
+  state        String?     @default("in-transit")
+  filled_at    DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime?   @updatedAt
+  cpf          String
+  telefone     String?     @db.VarChar(13) // só dígitos, com 55; usado para notificar por WhatsApp
+  qualificacao String?     @db.VarChar(120) // papel no contrato (ex.: Testemunha); sai no manifesto
+  ordem        Int? // routing_order na Intellisign (1 = primeiro a assinar)
+  envelope_id  Int?
+  Intelesign   Intelesign? @relation(fields: [envelope_id], references: [id], onDelete: Cascade)
 }
 
 model AppToken {
@@ -818,4 +818,35 @@ model ChatVerificacao {
   solicitadaPor User         @relation("ChatVerificacaoSolicitante", fields: [solicitadaPorId], references: [id])
 
   @@index([conversaId, status])
+}
+
+// Comunicados do admin (imagem/vídeo com descrição opcional) exibidos
+// ao usuário quando ele entra no sistema, até marcar como lido.
+model Comunicado {
+  id          Int       @id @default(autoincrement())
+  titulo      String?   @db.VarChar(150)
+  descricao   String?
+  midiaTipo   String?   @db.VarChar(10) // IMAGEM | VIDEO
+  bucket      String?   @db.VarChar(100)
+  chave       String?   @unique @db.VarChar(255) // nome do objeto no MinIO
+  mime        String?   @db.VarChar(100)
+  tamanho     Int? // bytes
+  ativo       Boolean   @default(true)
+  criadoPorId Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime? @updatedAt
+
+  leituras ComunicadoLeitura[]
+}
+
+model ComunicadoLeitura {
+  id           Int      @id @default(autoincrement())
+  comunicadoId Int
+  userId       Int
+  lidoEm       DateTime @default(now())
+
+  comunicado Comunicado @relation(fields: [comunicadoId], references: [id], onDelete: Cascade)
+
+  @@unique([comunicadoId, userId])
+  @@index([userId])
 }

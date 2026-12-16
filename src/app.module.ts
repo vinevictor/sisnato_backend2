@@ -44,6 +44,7 @@ import { AnalyticsModule } from './api/analytics/analytics.module';
 import { AgenteModule } from './api/agente/agente.module';
 import { ChatModule } from './api/chat/chat.module';
 import { AreaConstrutoraModule } from './api/area-construtora/area-construtora.module';
+import { ComunicadoModule } from './api/comunicado/comunicado.module';
 
 @Module({
   imports: [
@@ -92,6 +93,7 @@ import { AreaConstrutoraModule } from './api/area-construtora/area-construtora.m
     AgenteModule,
     ChatModule,
     AreaConstrutoraModule,
+    ComunicadoModule,
   ],
 })
 export class AppModule {}
