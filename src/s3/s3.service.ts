@@ -5,6 +5,8 @@ import {
   GetObjectCommand,
   DeleteObjectCommand,
   ListObjectVersionsCommand,
+  HeadBucketCommand,
+  CreateBucketCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Readable } from 'node:stream';
@@ -42,6 +44,28 @@ export class S3Service {
     });
 
     return await this.s3Client.send(command);
+  }
+
+  /**
+   * Cria o bucket se ele ainda não existir (buckets novos não precisam ser
+   * criados à mão no MinIO).
+   */
+  async garantirBucket(bucketName: BucketDto) {
+    try {
+      await this.s3Client.send(new HeadBucketCommand({ Bucket: bucketName }));
+    } catch {
+      try {
+        await this.s3Client.send(
+          new CreateBucketCommand({ Bucket: bucketName }),
+        );
+        this.logger.log(`Bucket ${bucketName} criado`);
+      } catch (error) {
+        this.logger.error(
+          `Não foi possível criar o bucket ${bucketName}`,
+          error,
+        );
+      }
+    }
   }
 
   async getFileUrl(bucketName: BucketDto, fileName: string) {

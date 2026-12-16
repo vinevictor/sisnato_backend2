@@ -9,4 +9,5 @@ export type BucketDto =
   | 'relatoriofinanceiro'
   | 'intelesign-original'
   | 'intelesign-manifest'
-  | 'chat';
+  | 'chat'
+  | 'comunicado';

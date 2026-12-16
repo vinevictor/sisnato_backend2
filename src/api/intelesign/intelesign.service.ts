@@ -842,6 +842,11 @@ export class IntelesignService {
         case 'expired':
           StatusName = 'Expirado';
           break;
+        // Cancelado direto na Intellisign (fora do SisNato)
+        case 'cancelled':
+        case 'canceled':
+          StatusName = 'Cancelado';
+          break;
         default:
           StatusName = 'Em andamento';
           break;
